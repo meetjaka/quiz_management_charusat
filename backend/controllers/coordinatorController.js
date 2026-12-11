@@ -3,6 +3,7 @@ const Question = require("../models/Question");
 const QuestionBank = require("../models/QuestionBank");
 const QuizAssignment = require("../models/QuizAssignment");
 const QuizAttempt = require("../models/QuizAttempt");
+const Result = require("../models/Result");
 const User = require("../models/User");
 const xlsx = require("xlsx");
 const fs = require("fs");
@@ -748,6 +749,10 @@ exports.getQuizResults = async (req, res) => {
         "studentId",
         "fullName email studentId enrollmentNumber department",
       )
+      .populate(
+        "answers.questionId",
+        "questionText questionType marks correctAnswer",
+      )
       .sort({ submittedAt: -1 });
 
     // Ensure studentId is included in response
@@ -775,6 +780,186 @@ exports.getQuizResults = async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Error fetching quiz results",
+      error: error.message,
+    });
+  }
+};
+
+// Grade short-answer responses for a submitted attempt
+exports.gradeQuizAttempt = async (req, res) => {
+  try {
+    const { attemptId } = req.params;
+    const { grades } = req.body;
+
+    if (!Array.isArray(grades) || grades.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Provide marks for at least one short-answer response",
+      });
+    }
+
+    const attempt = await QuizAttempt.findOne({
+      _id: attemptId,
+      quizId: req.quiz._id,
+      status: { $in: ["submitted", "evaluated"] },
+    });
+
+    if (!attempt) {
+      return res.status(404).json({
+        success: false,
+        message: "Submitted quiz attempt not found",
+      });
+    }
+
+    const questions = await Question.find({ quizId: req.quiz._id }).select(
+      "questionType marks",
+    );
+    const questionMap = new Map(
+      questions.map((question) => [question._id.toString(), question]),
+    );
+    const responseMap = new Map(
+      attempt.answers.map((answer) => [answer.questionId.toString(), answer]),
+    );
+    const shortAnswerIds = new Set(
+      attempt.answers
+        .filter(
+          (answer) =>
+            questionMap.get(answer.questionId.toString())?.questionType ===
+            "short_answer",
+        )
+        .map((answer) => answer.questionId.toString()),
+    );
+
+    const submittedGrades = new Map();
+    for (const grade of grades) {
+      if (!grade || typeof grade !== "object") {
+        return res.status(400).json({
+          success: false,
+          message: "Each grade must include a question ID and marks",
+        });
+      }
+
+      const questionId = String(grade.questionId || "");
+      const question = questionMap.get(questionId);
+      if (
+        !question ||
+        question.questionType !== "short_answer" ||
+        !shortAnswerIds.has(questionId)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "A grade references an invalid short-answer response",
+        });
+      }
+
+      const marks = Number(grade.marksObtained);
+      if (
+        grade.marksObtained === null ||
+        grade.marksObtained === "" ||
+        !Number.isFinite(marks) ||
+        marks < 0 ||
+        marks > question.marks
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: `Marks must be between 0 and ${question.marks}`,
+        });
+      }
+
+      if (submittedGrades.has(questionId)) {
+        return res.status(400).json({
+          success: false,
+          message: "A short-answer response can only be graded once per request",
+        });
+      }
+      submittedGrades.set(questionId, marks);
+    }
+
+    if (
+      submittedGrades.size !== shortAnswerIds.size ||
+      [...shortAnswerIds].some((questionId) => !submittedGrades.has(questionId))
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Provide marks for every short-answer response",
+      });
+    }
+
+    for (const [questionId, marks] of submittedGrades) {
+      const answer = responseMap.get(questionId);
+      const question = questionMap.get(questionId);
+      answer.marksObtained = marks;
+      answer.isCorrect = marks === question.marks;
+      answer.isGraded = true;
+    }
+
+    const totalScore = attempt.answers.reduce(
+      (total, answer) => total + (answer.marksObtained || 0),
+      0,
+    );
+    const percentage =
+      req.quiz.totalMarks > 0
+        ? (totalScore / req.quiz.totalMarks) * 100
+        : 0;
+    const correctAnswers = attempt.answers.filter(
+      (answer) => answer.isCorrect === true,
+    ).length;
+    const incorrectAnswers = attempt.answers.filter(
+      (answer) => answer.isCorrect === false,
+    ).length;
+    const answeredQuestionIds = new Set(
+      attempt.answers.map((answer) => answer.questionId.toString()),
+    );
+    const unanswered = questions.filter((question) => {
+      const answer = responseMap.get(question._id.toString());
+      return (
+        !answeredQuestionIds.has(question._id.toString()) ||
+        (question.questionType === "short_answer" &&
+          !answer?.textAnswer?.trim())
+      );
+    }).length;
+
+    attempt.totalScore = totalScore;
+    attempt.percentage = percentage;
+    await attempt.save();
+
+    await Result.findOneAndUpdate(
+      { attemptId: attempt._id },
+      {
+        $set: {
+          quizId: req.quiz._id,
+          studentId: attempt.studentId,
+          totalScore,
+          maxScore: req.quiz.totalMarks,
+          percentage,
+          isPassed: totalScore >= req.quiz.passingMarks,
+          passingMarks: req.quiz.passingMarks,
+          correctAnswers,
+          incorrectAnswers,
+          unanswered,
+          timeTaken: Math.floor(
+            (attempt.submittedAt - attempt.startedAt) / 1000,
+          ),
+          submittedAt: attempt.submittedAt,
+        },
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    );
+
+    res.status(200).json({
+      success: true,
+      message: "Short-answer responses graded successfully",
+      data: {
+        attemptId: attempt._id,
+        totalScore,
+        percentage,
+        isPassed: totalScore >= req.quiz.passingMarks,
+      },
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: "Error grading short-answer responses",
       error: error.message,
     });
   }

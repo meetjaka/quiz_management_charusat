@@ -205,11 +205,10 @@ const FirstTimeLogin = () => {
         <div className="flex items-center justify-center mb-8">
           <div className="flex items-center space-x-4">
             <div
-              className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${
-                step >= 1
+              className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${step >= 1
                   ? "bg-blue-600 text-white"
                   : "bg-gray-200 text-gray-500"
-              }`}
+                }`}
             >
               1
             </div>
@@ -217,11 +216,10 @@ const FirstTimeLogin = () => {
               className={`w-16 h-1 ${step >= 2 ? "bg-blue-600" : "bg-gray-200"}`}
             ></div>
             <div
-              className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${
-                step >= 2
+              className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${step >= 2
                   ? "bg-blue-600 text-white"
                   : "bg-gray-200 text-gray-500"
-              }`}
+                }`}
             >
               2
             </div>

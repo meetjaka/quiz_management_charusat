@@ -362,7 +362,12 @@ exports.reportTabSwitch = async (req, res) => {
 exports.saveAnswer = async (req, res) => {
   try {
     const { attemptId } = req.params;
-    const { questionId, selectedOptionId, textAnswer } = req.body;
+    const {
+      questionId,
+      selectedOptionId,
+      selectedOptionIds,
+      textAnswer,
+    } = req.body;
 
     const attempt = await QuizAttempt.findOne({
       _id: attemptId,
@@ -396,11 +401,14 @@ exports.saveAnswer = async (req, res) => {
 
     if (existingAnswerIndex >= 0) {
       attempt.answers[existingAnswerIndex].selectedOptionId = selectedOptionId;
+      attempt.answers[existingAnswerIndex].selectedOptionIds =
+        selectedOptionIds;
       attempt.answers[existingAnswerIndex].textAnswer = textAnswer;
     } else {
       attempt.answers.push({
         questionId,
         selectedOptionId,
+        selectedOptionIds,
         textAnswer,
       });
     }
@@ -461,6 +469,22 @@ exports.submitQuizAttempt = async (req, res) => {
       } else if (question.questionType === "true_false") {
         const selectedOption = question.options.id(answer.selectedOptionId);
         isCorrect = selectedOption && selectedOption.isCorrect;
+      } else if (question.questionType === "mcq_multiple") {
+        const selectedIds = new Set(
+          (answer.selectedOptionIds?.length
+            ? answer.selectedOptionIds
+            : answer.selectedOptionId
+              ? [answer.selectedOptionId]
+              : []
+          ).map((id) => id.toString()),
+        );
+        const correctIds = question.options
+          .filter((option) => option.isCorrect)
+          .map((option) => option._id.toString());
+        isCorrect =
+          selectedIds.size > 0 &&
+          selectedIds.size === correctIds.length &&
+          correctIds.every((id) => selectedIds.has(id));
       } else if (question.questionType === "short_answer") {
         // For short answer, coordinator needs to manually grade
         isCorrect = null;
@@ -614,6 +638,7 @@ exports.getAttemptDetails = async (req, res) => {
         },
         yourAnswer: {
           selectedOptionId: answer.selectedOptionId,
+          selectedOptionIds: answer.selectedOptionIds,
           textAnswer: answer.textAnswer,
         },
         result: {

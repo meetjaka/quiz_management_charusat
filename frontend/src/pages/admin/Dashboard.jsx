@@ -256,8 +256,8 @@ const AdminDashboard = () => {
                           <td className="px-6 py-4">
                             <span
                               className={`inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-bold uppercase tracking-wider border ${attempt.status === "submitted"
-                                  ? "bg-success-50 text-success-700 border-success-200"
-                                  : "bg-warning-50 text-warning-700 border-warning-200"
+                                ? "bg-success-50 text-success-700 border-success-200"
+                                : "bg-warning-50 text-warning-700 border-warning-200"
                                 }`}
                             >
                               {attempt.status}

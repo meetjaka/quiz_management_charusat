@@ -239,7 +239,15 @@ const StudentResults = () => {
                           </span>
                         </td>
                         <td className="px-6 py-4">
-                          {getStatusBadge(result.isPassed)}
+                          {result.answers?.some(
+                            (answer) => answer.isCorrect === null,
+                          ) ? (
+                            <span className="px-3 py-1 bg-warning-100 text-warning-800 rounded-full text-sm font-semibold">
+                              Awaiting manual grading
+                            </span>
+                          ) : (
+                            getStatusBadge(result.isPassed)
+                          )}
                         </td>
                         <td className="px-6 py-4 text-sm text-secondary-600">
                           {new Date(result.submittedAt).toLocaleDateString(

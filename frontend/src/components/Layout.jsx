@@ -62,7 +62,8 @@ const Layout = ({ children, title }) => {
           },
           {
             group: "Quiz Management", links: [
-              { path: "/coordinator/quizzes", label: "My Quizzes", icon: FileText }
+              { path: "/coordinator/quizzes", label: "My Quizzes", icon: FileText },
+              { path: "/coordinator/groups", label: "Groups", icon: GraduationCap }
             ]
           },
           {

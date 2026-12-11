@@ -47,6 +47,7 @@ router.delete('/quizzes/:id/assigned-students/:studentId', checkQuizOwnership, c
 // RESULTS & ANALYTICS (Own Quizzes Only)
 // ============================================
 router.get('/quizzes/:id/results', checkQuizOwnership, coordinatorController.getQuizResults);
+router.put('/quizzes/:id/attempts/:attemptId/grade', checkQuizOwnership, coordinatorController.gradeQuizAttempt);
 router.get('/quizzes/:id/analytics', checkQuizOwnership, coordinatorController.getQuizAnalytics);
 router.get('/analytics', coordinatorController.getMyAnalytics);
 

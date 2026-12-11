@@ -9,12 +9,21 @@ const answerSchema = new mongoose.Schema({
   selectedOptionId: {
     type: mongoose.Schema.Types.ObjectId,
   },
+  selectedOptionIds: [
+    {
+      type: mongoose.Schema.Types.ObjectId,
+    },
+  ],
   textAnswer: {
     type: String,
     trim: true,
   },
   isCorrect: {
     type: Boolean,
+  },
+  isGraded: {
+    type: Boolean,
+    default: false,
   },
   marksObtained: {
     type: Number,

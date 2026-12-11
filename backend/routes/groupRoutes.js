@@ -6,8 +6,8 @@ const { protect, authorize } = require("../middleware/auth");
 // All routes require authentication
 router.use(protect);
 
-// Admin-only routes for group management
-router.use(authorize("admin"));
+// Admin and coordinator (faculty) routes for group management
+router.use(authorize("admin", "coordinator"));
 
 // ============================================
 // GROUP MANAGEMENT

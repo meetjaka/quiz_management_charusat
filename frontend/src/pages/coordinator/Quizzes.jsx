@@ -6,7 +6,6 @@ import {
   BookOpen,
   Eye,
   BarChart3,
-  FileText,
   Edit2,
   Trash2,
   Users,
@@ -37,6 +36,11 @@ const getBatchLabel = (student) => {
   return getBatchFromStudentId(student.studentId || student.enrollmentNumber);
 };
 
+const getShortAnswerResponses = (attempt) =>
+  (attempt.answers || []).filter(
+    (answer) => answer.questionId?.questionType === "short_answer",
+  );
+
 const CoordinatorQuizzes = () => {
   const navigate = useNavigate();
   const [quizzes, setQuizzes] = useState([]);
@@ -48,6 +52,10 @@ const CoordinatorQuizzes = () => {
   const [expandedQuizId, setExpandedQuizId] = useState(null);
   const [editingQuizData, setEditingQuizData] = useState({});
   const [isUpdating, setIsUpdating] = useState(false); // Prevent refetch during updates
+  const [gradingAttempt, setGradingAttempt] = useState(null);
+  const [gradingMarks, setGradingMarks] = useState({});
+  const [savingGrades, setSavingGrades] = useState(false);
+  const [gradingError, setGradingError] = useState("");
 
   // Student assignment states
   const [showAssignedStudents, setShowAssignedStudents] = useState(false);
@@ -162,6 +170,86 @@ const CoordinatorQuizzes = () => {
       console.error("Error fetching results:", err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const openGradingModal = (attempt) => {
+    const responses = getShortAnswerResponses(attempt);
+    setGradingAttempt(attempt);
+    setGradingMarks(
+      responses.reduce((marks, answer) => {
+        marks[answer.questionId._id] = answer.isGraded
+          ? answer.marksObtained
+          : "";
+        return marks;
+      }, {}),
+    );
+    setGradingError("");
+  };
+
+  const saveGrades = async () => {
+    if (!selectedQuiz || !gradingAttempt) return;
+
+    const responses = getShortAnswerResponses(gradingAttempt);
+    const grades = responses.map((answer) => ({
+      questionId: answer.questionId._id,
+      marksObtained: Number(gradingMarks[answer.questionId._id]),
+    }));
+
+    if (
+      responses.some((answer) => {
+        const value = gradingMarks[answer.questionId._id];
+        const marks = Number(value);
+        return (
+          value === "" ||
+          !Number.isFinite(marks) ||
+          marks < 0 ||
+          marks > answer.questionId.marks
+        );
+      })
+    ) {
+      setGradingError("Enter marks within the range shown for every answer.");
+      return;
+    }
+
+    try {
+      setSavingGrades(true);
+      setGradingError("");
+      const response = await apiClient.put(
+        `/coordinator/quizzes/${selectedQuiz._id}/attempts/${gradingAttempt._id}/grade`,
+        { grades },
+      );
+      const updatedGradeMap = new Map(
+        grades.map((grade) => [grade.questionId, grade.marksObtained]),
+      );
+      setResults((previousResults) =>
+        previousResults.map((attempt) => {
+          if (attempt._id !== gradingAttempt._id) return attempt;
+          return {
+            ...attempt,
+            totalScore: response.data.data.totalScore,
+            percentage: response.data.data.percentage,
+            answers: attempt.answers.map((answer) => {
+              const questionId = answer.questionId?._id;
+              if (!updatedGradeMap.has(questionId)) return answer;
+              const marksObtained = updatedGradeMap.get(questionId);
+              return {
+                ...answer,
+                marksObtained,
+                isCorrect: marksObtained === answer.questionId.marks,
+                isGraded: true,
+              };
+            }),
+          };
+        }),
+      );
+      setGradingAttempt(null);
+    } catch (err) {
+      setGradingError(
+        err.response?.data?.message || "Failed to save short-answer grades",
+      );
+    } finally {
+      setSavingGrades(false);
     }
   };
 
@@ -549,6 +637,9 @@ const CoordinatorQuizzes = () => {
                           <th className="px-4 py-3 text-left text-xs font-semibold text-secondary-500 uppercase tracking-wider">
                             Status
                           </th>
+                          <th className="px-4 py-3 text-left text-xs font-semibold text-secondary-500 uppercase tracking-wider">
+                            Short answers
+                          </th>
                         </tr>
                       </thead>
                       <tbody className="bg-white divide-y divide-secondary-200">
@@ -558,6 +649,15 @@ const CoordinatorQuizzes = () => {
                             (a, b) => (b.totalScore || 0) - (a.totalScore || 0),
                           )
                           .map((result, index) => {
+                            const shortAnswerResponses =
+                              getShortAnswerResponses(result);
+                            const hasUngradedResponses =
+                              shortAnswerResponses.some(
+                                (answer) => !answer.isGraded,
+                              );
+                            const needsGrading =
+                              result.status !== "in_progress" &&
+                              hasUngradedResponses;
                             const maxScore =
                               selectedQuiz?.totalMarks ?? result.maxScore ?? 0;
                             const percentage =
@@ -597,14 +697,36 @@ const CoordinatorQuizzes = () => {
                                   {percentage.toFixed(2)}%
                                 </td>
                                 <td className="px-4 py-3 whitespace-nowrap">
-                                  <span
-                                    className={`px-2 py-1 text-xs rounded-full ${isPassed
-                                      ? "bg-success-100 text-success-800"
-                                      : "bg-danger-100 text-danger-800"
-                                      }`}
-                                  >
-                                    {isPassed ? "Passed" : "Failed"}
-                                  </span>
+                                  {needsGrading ? (
+                                    <span className="px-2 py-1 text-xs rounded-full bg-warning-100 text-warning-800">
+                                      Needs grading
+                                    </span>
+                                  ) : result.status === "in_progress" ? (
+                                    <span className="px-2 py-1 text-xs rounded-full bg-secondary-100 text-secondary-700">
+                                      In progress
+                                    </span>
+                                  ) : (
+                                    <span
+                                      className={`px-2 py-1 text-xs rounded-full ${isPassed
+                                        ? "bg-success-100 text-success-800"
+                                        : "bg-danger-100 text-danger-800"
+                                        }`}
+                                    >
+                                      {isPassed ? "Passed" : "Failed"}
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3 whitespace-nowrap">
+                                  {shortAnswerResponses.length > 0 &&
+                                    result.status !== "in_progress" && (
+                                      <button
+                                        onClick={() => openGradingModal(result)}
+                                        className="text-brand-600 hover:text-brand-800 flex items-center gap-1"
+                                      >
+                                        <Edit2 className="w-4 h-4" />
+                                        {needsGrading ? "Grade" : "Review"}
+                                      </button>
+                                    )}
                                 </td>
                               </tr>
                             );
@@ -613,6 +735,110 @@ const CoordinatorQuizzes = () => {
                     </table>
                   </div>
                 )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {gradingAttempt && selectedQuiz && (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[60] p-4">
+            <div className="bg-white rounded-lg max-w-3xl w-full max-h-[90vh] overflow-hidden flex flex-col">
+              <div className="p-6 border-b border-secondary-200 flex items-start justify-between">
+                <div>
+                  <h2 className="text-xl font-bold text-secondary-900">
+                    Grade Short Answers
+                  </h2>
+                  <p className="text-sm text-secondary-600 mt-1">
+                    {gradingAttempt.studentId?.fullName || "Student"} —{" "}
+                    {selectedQuiz.title}
+                  </p>
+                </div>
+                <button
+                  onClick={() => setGradingAttempt(null)}
+                  disabled={savingGrades}
+                  className="text-secondary-500 hover:text-secondary-700 disabled:opacity-50"
+                  aria-label="Close grading dialog"
+                >
+                  <X className="w-6 h-6" />
+                </button>
+              </div>
+
+              <div className="p-6 overflow-y-auto space-y-5">
+                {getShortAnswerResponses(gradingAttempt).map((answer) => {
+                  const question = answer.questionId;
+                  return (
+                    <div
+                      key={question._id}
+                      className="border border-secondary-200 rounded-lg p-4"
+                    >
+                      <p className="font-medium text-secondary-900">
+                        {question.questionText}
+                      </p>
+                      <p className="text-sm text-secondary-500 mt-1">
+                        Maximum marks: {question.marks}
+                      </p>
+                      <div className="mt-3 p-3 bg-secondary-50 rounded-lg">
+                        <p className="text-xs font-semibold text-secondary-500 uppercase mb-1">
+                          Student response
+                        </p>
+                        <p className="text-sm text-secondary-800 whitespace-pre-wrap">
+                          {answer.textAnswer?.trim() || "No response provided"}
+                        </p>
+                      </div>
+                      {question.correctAnswer && (
+                        <div className="mt-3 p-3 bg-brand-50 rounded-lg">
+                          <p className="text-xs font-semibold text-brand-700 uppercase mb-1">
+                            Expected answer / grading reference
+                          </p>
+                          <p className="text-sm text-brand-900 whitespace-pre-wrap">
+                            {question.correctAnswer}
+                          </p>
+                        </div>
+                      )}
+                      <label className="block mt-4">
+                        <span className="block text-sm font-medium text-secondary-700 mb-1">
+                          Marks awarded
+                        </span>
+                        <input
+                          type="number"
+                          min="0"
+                          max={question.marks}
+                          step="0.01"
+                          value={gradingMarks[question._id]}
+                          onChange={(event) =>
+                            setGradingMarks((previousMarks) => ({
+                              ...previousMarks,
+                              [question._id]: event.target.value,
+                            }))
+                          }
+                          className="w-full sm:w-48 px-3 py-2 border border-secondary-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent"
+                        />
+                      </label>
+                    </div>
+                  );
+                })}
+                {gradingError && (
+                  <p className="text-sm text-danger-700 bg-danger-50 border border-danger-200 rounded-lg p-3">
+                    {gradingError}
+                  </p>
+                )}
+              </div>
+
+              <div className="p-6 border-t border-secondary-200 flex justify-end gap-3">
+                <button
+                  onClick={() => setGradingAttempt(null)}
+                  disabled={savingGrades}
+                  className="px-4 py-2 border border-secondary-300 text-secondary-700 rounded-lg hover:bg-secondary-50 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={saveGrades}
+                  disabled={savingGrades}
+                  className="px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-700 disabled:opacity-50"
+                >
+                  {savingGrades ? "Saving..." : "Save Grades"}
+                </button>
               </div>
             </div>
           </div>

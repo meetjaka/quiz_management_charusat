@@ -65,6 +65,25 @@ const QuizAttempt = () => {
       setAttemptId(attempt._id);
       setQuiz(quiz);
       setQuestions(questions);
+      setAnswers(
+        (attempt.answers || []).reduce((savedAnswers, answer) => {
+          const question = questions.find(
+            (item) => String(item._id) === String(answer.questionId),
+          );
+          const value =
+            question?.questionType === "mcq_multiple"
+              ? answer.selectedOptionIds?.length
+                ? answer.selectedOptionIds
+                : answer.selectedOptionId
+                  ? [answer.selectedOptionId]
+                  : []
+              : answer.textAnswer ?? answer.selectedOptionId;
+          if (value !== undefined && value !== null) {
+            savedAnswers[answer.questionId] = value;
+          }
+          return savedAnswers;
+        }, {}),
+      );
       setStartTime(new Date(attempt.startedAt));
       setDurationMinutes(quiz.durationMinutes || 60);
       setError(null);
@@ -116,6 +135,45 @@ const QuizAttempt = () => {
     }
   };
 
+  const handleMultipleAnswerChange = async (
+    questionId,
+    selectedOptionId,
+    checked,
+  ) => {
+    const currentSelections = Array.isArray(answers[questionId])
+      ? answers[questionId]
+      : [];
+    const selectedOptionIds = checked
+      ? [...currentSelections, selectedOptionId]
+      : currentSelections.filter((id) => id !== selectedOptionId);
+
+    setAnswers((prev) => ({ ...prev, [questionId]: selectedOptionIds }));
+
+    try {
+      await apiClient.put(`/student/attempts/${attemptId}/answer`, {
+        questionId,
+        selectedOptionIds,
+      });
+    } catch (err) {
+      showToast.error("Failed to save answer. Please try again.");
+      console.error("Error saving answer:", err);
+    }
+  };
+
+  const handleTextAnswerChange = async (questionId, textAnswer) => {
+    setAnswers((prev) => ({ ...prev, [questionId]: textAnswer }));
+
+    try {
+      await apiClient.put(`/student/attempts/${attemptId}/answer`, {
+        questionId,
+        textAnswer,
+      });
+    } catch (err) {
+      showToast.error("Failed to save answer. Please try again.");
+      console.error("Error saving answer:", err);
+    }
+  };
+
   const handleTimeUp = useCallback(() => {
     showToast.warning("Time is up! Submitting quiz automatically...");
     handleSubmit(true);
@@ -151,10 +209,14 @@ const QuizAttempt = () => {
     return `${mins}:${secs.toString().padStart(2, "0")}`;
   };
 
+  const isAnswerProvided = (answer) => {
+    if (Array.isArray(answer)) return answer.length > 0;
+    if (typeof answer === "string") return answer.trim().length > 0;
+    return answer !== null && answer !== undefined;
+  };
+
   const getAnsweredCount = () => {
-    return Object.keys(answers).filter(
-      (k) => answers[k] !== null && answers[k] !== undefined,
-    ).length;
+    return Object.values(answers).filter(isAnswerProvided).length;
   };
 
   if (loading) {
@@ -272,39 +334,106 @@ const QuizAttempt = () => {
                 </div>
               </div>
 
-              {/* Options */}
-              <div className="space-y-3 mb-6">
-                {currentQ?.options?.map((option, index) => {
-                  const label = String.fromCharCode(65 + index); // A, B, C, D...
-                  return (
-                    <label
-                      key={option._id}
-                      className={`flex items-start p-4 border-2 rounded-lg cursor-pointer transition-all ${
-                        answers[currentQ?._id] === option._id
-                          ? "border-brand-500 bg-brand-50"
-                          : "border-secondary-200 hover:border-brand-300 hover:bg-secondary-50"
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name={`question-${currentQ?._id}`}
-                        value={option._id}
-                        checked={answers[currentQ?._id] === option._id}
-                        onChange={() =>
-                          handleAnswerChange(currentQ?._id, option._id)
-                        }
-                        className="mt-1 h-4 w-4 text-brand-600 focus:ring-brand-500"
-                      />
-                      <div className="ml-3">
-                        <span className="font-semibold text-secondary-700 mr-2">
-                          {label}.
-                        </span>
-                        <span className="text-secondary-900">{option.text}</span>
-                      </div>
-                    </label>
-                  );
-                })}
-              </div>
+              {currentQ?.questionType === "mcq_multiple" ? (
+                <div className="space-y-3 mb-6">
+                  <p className="text-sm text-secondary-600">
+                    Select all that apply.
+                  </p>
+                  {currentQ?.options?.map((option, index) => {
+                    const label = String.fromCharCode(65 + index);
+                    const selectedOptions = Array.isArray(
+                      answers[currentQ._id],
+                    )
+                      ? answers[currentQ._id]
+                      : [];
+                    return (
+                      <label
+                        key={option._id}
+                        className={`flex items-start p-4 border-2 rounded-lg cursor-pointer transition-all ${
+                          selectedOptions.includes(option._id)
+                            ? "border-brand-500 bg-brand-50"
+                            : "border-secondary-200 hover:border-brand-300 hover:bg-secondary-50"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={selectedOptions.includes(option._id)}
+                          onChange={(event) =>
+                            handleMultipleAnswerChange(
+                              currentQ._id,
+                              option._id,
+                              event.target.checked,
+                            )
+                          }
+                          className="mt-1 h-4 w-4 text-brand-600 focus:ring-brand-500 rounded"
+                        />
+                        <div className="ml-3">
+                          <span className="font-semibold text-secondary-700 mr-2">
+                            {label}.
+                          </span>
+                          <span className="text-secondary-900">
+                            {option.text}
+                          </span>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              ) : currentQ?.questionType === "short_answer" ? (
+                <div className="mb-6">
+                  <label
+                    htmlFor={`short-answer-${currentQ._id}`}
+                    className="block text-sm font-medium text-secondary-700 mb-2"
+                  >
+                    Your answer
+                  </label>
+                  <textarea
+                    id={`short-answer-${currentQ._id}`}
+                    value={answers[currentQ._id] || ""}
+                    onChange={(event) =>
+                      handleTextAnswerChange(currentQ._id, event.target.value)
+                    }
+                    rows={5}
+                    placeholder="Type your answer here..."
+                    className="w-full p-3 border border-secondary-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent"
+                  />
+                </div>
+              ) : (
+                <div className="space-y-3 mb-6">
+                  {currentQ?.options?.map((option, index) => {
+                    const label = String.fromCharCode(65 + index); // A, B, C, D...
+                    return (
+                      <label
+                        key={option._id}
+                        className={`flex items-start p-4 border-2 rounded-lg cursor-pointer transition-all ${
+                          answers[currentQ?._id] === option._id
+                            ? "border-brand-500 bg-brand-50"
+                            : "border-secondary-200 hover:border-brand-300 hover:bg-secondary-50"
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name={`question-${currentQ?._id}`}
+                          value={option._id}
+                          checked={answers[currentQ?._id] === option._id}
+                          onChange={() =>
+                            handleAnswerChange(currentQ?._id, option._id)
+                          }
+                          className="mt-1 h-4 w-4 text-brand-600 focus:ring-brand-500"
+                        />
+                        <div className="ml-3">
+                          <span className="font-semibold text-secondary-700 mr-2">
+                            {label}.
+                          </span>
+                          <span className="text-secondary-900">
+                            {option.text}
+                          </span>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
 
               {/* Navigation Buttons */}
               <div className="flex justify-between items-center pt-6 border-t border-secondary-200">
@@ -356,7 +485,7 @@ const QuizAttempt = () => {
                     className={`w-full aspect-square rounded-lg font-semibold text-sm transition-all ${
                       index === currentQuestion
                         ? "bg-brand-600 text-white ring-2 ring-brand-400"
-                        : answers[q._id]
+                        : isAnswerProvided(answers[q._id])
                           ? "bg-success-100 text-success-800 hover:bg-success-200"
                           : "bg-secondary-100 text-secondary-600 hover:bg-secondary-200"
                     }`}

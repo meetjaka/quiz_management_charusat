@@ -24,7 +24,6 @@ import AdminQuizzes from "./pages/admin/Quizzes";
 import AdminAnalytics from "./pages/admin/Analytics";
 import AdminProfile from "./pages/admin/AdminProfile";
 import GroupManagement from "./pages/admin/groups/GroupManagement";
-import Groups from "./pages/admin/Groups";
 import GroupStudents from "./pages/admin/GroupStudents";
 
 // Coordinator Pages
@@ -113,7 +112,7 @@ function App() {
             path="/admin/groups"
             element={
               <PrivateRoute allowedRoles={["admin"]}>
-                <Groups />
+                <GroupManagement />
               </PrivateRoute>
             }
           />
@@ -127,6 +126,14 @@ function App() {
           />
 
           {/* Coordinator Routes */}
+          <Route
+            path="/coordinator/groups"
+            element={
+              <PrivateRoute allowedRoles={["coordinator"]}>
+                <GroupManagement />
+              </PrivateRoute>
+            }
+          />
           <Route
             path="/coordinator/dashboard"
             element={

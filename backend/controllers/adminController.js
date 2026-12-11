@@ -1310,18 +1310,37 @@ exports.updateQuiz = async (req, res) => {
       startTime,
       endTime,
       duration,
+      durationMinutes,
       passingMarks,
       status,
+      totalMarks,
+      shuffleQuestions,
+      shuffleOptions,
+      maxAttempts,
+      isActive,
     } = req.body;
 
     // Update fields
-    if (title) quiz.title = title;
+    if (title !== undefined) quiz.title = title;
     if (description !== undefined) quiz.description = description;
-    if (startTime) quiz.startTime = startTime;
-    if (endTime) quiz.endTime = endTime;
-    if (duration) quiz.durationMinutes = parseInt(duration);
-    if (passingMarks) quiz.passingMarks = parseInt(passingMarks);
-    if (status) quiz.status = status;
+    if (startTime !== undefined) quiz.startTime = startTime;
+    if (endTime !== undefined) quiz.endTime = endTime;
+    if (duration !== undefined || durationMinutes !== undefined) {
+      quiz.durationMinutes = parseInt(durationMinutes ?? duration, 10);
+    }
+    if (passingMarks !== undefined) {
+      quiz.passingMarks = parseInt(passingMarks, 10);
+    }
+    if (totalMarks !== undefined) {
+      quiz.totalMarks = parseInt(totalMarks, 10);
+    }
+    if (shuffleQuestions !== undefined) quiz.shuffleQuestions = shuffleQuestions;
+    if (shuffleOptions !== undefined) quiz.shuffleOptions = shuffleOptions;
+    if (maxAttempts !== undefined) {
+      quiz.maxAttempts = parseInt(maxAttempts, 10);
+    }
+    if (status !== undefined) quiz.status = status;
+    if (isActive !== undefined) quiz.isActive = isActive;
 
     await quiz.save();
 

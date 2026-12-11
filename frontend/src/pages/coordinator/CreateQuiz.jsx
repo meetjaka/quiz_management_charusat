@@ -124,6 +124,7 @@ const CreateQuizWizard = () => {
         student.fullName?.toLowerCase().includes(search) ||
         student.email?.toLowerCase().includes(search) ||
         student.studentId?.toLowerCase().includes(search) ||
+        student.enrollmentNumber?.toLowerCase().includes(search) ||
         student.department?.toLowerCase().includes(search),
     );
   };
@@ -1198,7 +1199,7 @@ const CreateQuizWizard = () => {
                           {student.email}
                         </td>
                         <td className="px-4 py-3 text-sm text-secondary-600">
-                          {student.studentId || "-"}
+                          {student.enrollmentNumber || student.studentId || "-"}
                         </td>
                         <td className="px-4 py-3 text-sm text-secondary-600">
                           {student.department || "-"}

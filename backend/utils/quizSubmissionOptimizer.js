@@ -93,6 +93,25 @@ exports.submitQuizAttemptOptimized = async (req, res) => {
           isCorrect = selectedOption?.isCorrect || false;
           break;
 
+        case "mcq_multiple": {
+          const selectedIds = new Set(
+            (answer.selectedOptionIds?.length
+              ? answer.selectedOptionIds
+              : answer.selectedOptionId
+                ? [answer.selectedOptionId]
+                : []
+            ).map((id) => id.toString()),
+          );
+          const correctIds = (question.options || [])
+            .filter((option) => option.isCorrect)
+            .map((option) => option._id.toString());
+          isCorrect =
+            selectedIds.size > 0 &&
+            selectedIds.size === correctIds.length &&
+            correctIds.every((id) => selectedIds.has(id));
+          break;
+        }
+
         case "short_answer":
           isCorrect = null; // Manual grading required
           unanswered++; // Count as pending grading
@@ -195,7 +214,12 @@ exports.submitQuizAttemptOptimized = async (req, res) => {
 exports.saveAnswerOptimized = async (req, res) => {
   try {
     const { attemptId } = req.params;
-    const { questionId, selectedOptionId, textAnswer } = req.body;
+    const {
+      questionId,
+      selectedOptionId,
+      selectedOptionIds,
+      textAnswer,
+    } = req.body;
     const studentId = req.user._id;
 
     // ========== Atomic array update operation ==========
@@ -209,6 +233,7 @@ exports.saveAnswerOptimized = async (req, res) => {
         // Find existing answer or add new one
         $set: {
           "answers.$[elem].selectedOptionId": selectedOptionId,
+          "answers.$[elem].selectedOptionIds": selectedOptionIds,
           "answers.$[elem].textAnswer": textAnswer,
         },
       },
@@ -233,6 +258,7 @@ exports.saveAnswerOptimized = async (req, res) => {
           answers: {
             questionId,
             selectedOptionId,
+            selectedOptionIds,
             textAnswer,
           },
         },
