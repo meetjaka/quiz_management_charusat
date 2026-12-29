@@ -26,10 +26,11 @@ const CreateQuizWizard = () => {
 
   // Student assignment states
   const [students, setStudents] = useState([]);
+  const [groups, setGroups] = useState([]);
   const [selectedStudents, setSelectedStudents] = useState([]);
+  const [selectedGroupId, setSelectedGroupId] = useState("all");
   const [studentSearch, setStudentSearch] = useState("");
   const [loadingStudents, setLoadingStudents] = useState(false);
-  const [selectAll, setSelectAll] = useState(false);
 
   const [quizData, setQuizData] = useState({
     title: "",
@@ -74,13 +75,15 @@ const CreateQuizWizard = () => {
   const fetchStudents = async () => {
     try {
       setLoadingStudents(true);
-      const response = await apiClient.get("/coordinator/students", {
-        params: { limit: 500 },
-      });
-      setStudents(response.data.data || []);
+      const [studentsResponse, groupsResponse] = await Promise.all([
+        apiClient.get("/coordinator/students", { params: { limit: 500 } }),
+        apiClient.get("/groups", { params: { limit: 1000 } }),
+      ]);
+      setStudents(studentsResponse.data.data || []);
+      setGroups(groupsResponse.data.data || []);
     } catch (err) {
-      showToast.error("Failed to fetch students");
-      console.error("Error fetching students:", err);
+      showToast.error(err.response?.data?.message || "Failed to fetch students and groups");
+      console.error("Error fetching students and groups:", err);
     } finally {
       setLoadingStudents(false);
     }
@@ -98,35 +101,46 @@ const CreateQuizWizard = () => {
 
   const handleSelectAll = () => {
     const filteredStudents = getFilteredStudents();
-    if (selectAll) {
-      // Deselect all filtered students
+    const allFilteredStudentsSelected =
+      filteredStudents.length > 0 &&
+      filteredStudents.every((student) => selectedStudents.includes(student._id));
+
+    if (allFilteredStudentsSelected) {
       setSelectedStudents((prev) =>
-        prev.filter((id) => !filteredStudents.find((s) => s._id === id)),
+        prev.filter((id) => !filteredStudents.some((student) => student._id === id)),
       );
     } else {
-      // Select all filtered students
       const newSelected = [
         ...new Set([
           ...selectedStudents,
-          ...filteredStudents.map((s) => s._id),
+          ...filteredStudents.map((student) => student._id),
         ]),
       ];
       setSelectedStudents(newSelected);
     }
-    setSelectAll(!selectAll);
   };
 
   const getFilteredStudents = () => {
-    if (!studentSearch.trim()) return students;
-    const search = studentSearch.toLowerCase();
-    return students.filter(
-      (student) =>
+    const search = studentSearch.trim().toLowerCase();
+    const selectedGroup = groups.find((group) => group._id === selectedGroupId);
+
+    return students.filter((student) => {
+      const isInSelectedGroup =
+        !selectedGroup ||
+        (selectedGroup.members || []).some((member) => {
+          const memberId = member.user?._id || member.user;
+          return String(memberId) === student._id;
+        });
+      const matchesSearch =
+        !search ||
         student.fullName?.toLowerCase().includes(search) ||
         student.email?.toLowerCase().includes(search) ||
         student.studentId?.toLowerCase().includes(search) ||
         student.enrollmentNumber?.toLowerCase().includes(search) ||
-        student.department?.toLowerCase().includes(search),
-    );
+        student.department?.toLowerCase().includes(search);
+
+      return isInSelectedGroup && matchesSearch;
+    });
   };
 
   const handleQuizDataChange = (field, value) => {
@@ -461,6 +475,11 @@ const CreateQuizWizard = () => {
       setLoading(false);
     }
   };
+
+  const filteredStudents = getFilteredStudents();
+  const allFilteredStudentsSelected =
+    filteredStudents.length > 0 &&
+    filteredStudents.every((student) => selectedStudents.includes(student._id));
 
   return (
     <div className="min-h-screen bg-secondary-50 py-8">
@@ -1122,14 +1141,31 @@ const CreateQuizWizard = () => {
                   className="w-full pl-10 pr-4 py-2 border border-secondary-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent"
                 />
               </div>
+              <select
+                aria-label="Filter students by group"
+                value={selectedGroupId}
+                onChange={(e) => setSelectedGroupId(e.target.value)}
+                className="px-3 py-2 border border-secondary-300 rounded-lg bg-white focus:ring-2 focus:ring-brand-500 focus:border-transparent"
+              >
+                <option value="all">All groups</option>
+                {groups.map((group) => (
+                  <option key={group._id} value={group._id}>
+                    {group.name}
+                  </option>
+                ))}
+              </select>
               <button
                 onClick={handleSelectAll}
                 className="px-4 py-2 border border-secondary-300 rounded-lg hover:bg-secondary-50 transition-colors flex items-center gap-2"
               >
                 <FiCheck
-                  className={selectAll ? "text-success-600" : "text-secondary-400"}
+                  className={
+                    allFilteredStudentsSelected
+                      ? "text-success-600"
+                      : "text-secondary-400"
+                  }
                 />
-                {selectAll ? "Deselect All" : "Select All"}
+                {allFilteredStudentsSelected ? "Deselect All" : "Select All"}
               </button>
             </div>
 
@@ -1141,13 +1177,15 @@ const CreateQuizWizard = () => {
                   <p className="mt-4 text-secondary-600">Loading students...</p>
                 </div>
               </div>
-            ) : getFilteredStudents().length === 0 ? (
+            ) : filteredStudents.length === 0 ? (
               <div className="text-center py-12 bg-secondary-50 rounded-lg">
                 <Users className="w-12 h-12 text-secondary-300 mx-auto mb-4" />
                 <p className="text-secondary-600">
-                  {studentSearch
-                    ? "No students match your search"
-                    : "No students available"}
+                  {selectedGroupId !== "all"
+                    ? "No students found in this group"
+                    : studentSearch
+                      ? "No students match your search"
+                      : "No students available"}
                 </p>
               </div>
             ) : (
@@ -1173,7 +1211,7 @@ const CreateQuizWizard = () => {
                     </tr>
                   </thead>
                   <tbody className="bg-white divide-y divide-secondary-200">
-                    {getFilteredStudents().map((student) => (
+                    {filteredStudents.map((student) => (
                       <tr
                         key={student._id}
                         onClick={() => handleStudentSelect(student._id)}

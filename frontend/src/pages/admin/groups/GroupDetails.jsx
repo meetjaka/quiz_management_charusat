@@ -2,8 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { FiX, FiUserPlus, FiUsers, FiTrash2, FiSearch, FiDownload } from 'react-icons/fi';
 import { showToast } from '../../../utils/toast';
 import apiClient from '../../../api';
+import { useAuth } from '../../../context/AuthContext';
 
 const GroupDetails = ({ group, onClose, onGroupUpdated }) => {
+  const { isCoordinator } = useAuth();
   const [groupData, setGroupData] = useState(group);
   const [allUsers, setAllUsers] = useState([]);
   const [availableUsers, setAvailableUsers] = useState([]);
@@ -25,8 +27,13 @@ const GroupDetails = ({ group, onClose, onGroupUpdated }) => {
   // Fetch all users for adding to group
   const fetchAllUsers = async () => {
     try {
-      const response = await apiClient.get('/admin/users?limit=1000');
-      const users = response.data.data;
+      const endpoint = isCoordinator
+        ? '/coordinator/students?limit=1000'
+        : '/admin/users?limit=1000';
+      const response = await apiClient.get(endpoint);
+      const users = isCoordinator
+        ? response.data.data.map(user => ({ ...user, role: 'student' }))
+        : response.data.data;
       setAllUsers(users);
       
       // Filter out users already in the group

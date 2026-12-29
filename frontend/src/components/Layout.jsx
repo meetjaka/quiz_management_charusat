@@ -32,6 +32,16 @@ const Layout = ({ children, title }) => {
     navigate("/login");
   };
 
+  const handleOpenSettings = () => {
+    const settingsPaths = {
+      admin: "/admin/profile",
+      coordinator: "/coordinator/settings",
+      student: "/student/settings",
+    };
+    const settingsPath = settingsPaths[user?.role];
+    if (settingsPath) navigate(settingsPath);
+  };
+
   const getNavLinks = () => {
     if (!user) return [];
 
@@ -318,7 +328,12 @@ const Layout = ({ children, title }) => {
 
             {/* User Profile Dropdown */}
             <div className="flex items-center pl-2 sm:pl-4 border-l border-secondary-200">
-              <div className="flex items-center gap-3 cursor-pointer group">
+              <button
+                type="button"
+                onClick={handleOpenSettings}
+                aria-label="Open settings"
+                className="flex items-center gap-3 cursor-pointer group text-left"
+              >
                 <div className="hidden md:flex flex-col items-end">
                   <span className="text-sm font-semibold text-secondary-900 group-hover:text-brand-600 transition-colors">
                     {user?.name || "User"}
@@ -331,7 +346,7 @@ const Layout = ({ children, title }) => {
                   {user?.name?.charAt(0).toUpperCase() || "U"}
                 </div>
                 <ChevronDown className="w-4 h-4 text-secondary-400 hidden sm:block" />
-              </div>
+              </button>
             </div>
           </div>
         </header>
